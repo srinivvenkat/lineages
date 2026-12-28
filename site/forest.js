@@ -77,6 +77,13 @@ export function view(cv, {P, why, onSelect, onHover}) {
   const X = n => n.x * k + ox, Y = n => n.y * k + oy;
   function curve(e) { const a = F.N.get(e.from), b = F.N.get(e.to), x = X(a), y = Y(a), u = X(b), v = Y(b); ctx.moveTo(x, y);
     if (e.own) ctx.quadraticCurveTo((x + u) / 2, (y + v) / 2 - Math.min(90, Math.abs(x - u) * .28 + 8), u, v); else { const m = (y + v) / 2; ctx.bezierCurveTo(x, m, u, m, u, v); } }
+  // each reason has its own shape as well as its colour: circle, triangle, diamond
+  function shape(c, x, y, r) {
+    if (c === 'mine') ctx.roundRect(x - r, y - r, 2 * r, 2 * r, r * .35);
+    else if (c === 'ideas') ctx.arc(x, y, r, 0, 7);
+    else if (c === 'found') { const s = r * 1.3; ctx.moveTo(x, y - s); ctx.lineTo(x + s, y + s * .8); ctx.lineTo(x - s, y + s * .8); ctx.closePath(); }
+    else { const s = r * 1.4; ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath(); }
+  }
   function lines(list, colour, alpha, w) { ctx.beginPath(); for (const e of list) curve(e); ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = w; ctx.stroke(); ctx.globalAlpha = 1; }
   function paint() {
     raf = 0; if (!F || !W) return; const dpr = Math.min(2, devicePixelRatio || 1); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -87,7 +94,7 @@ export function view(cv, {P, why, onSelect, onHover}) {
     const labels = [];
     for (const n of F.list) {
       const x = X(n), y = Y(n), r = Math.max(n.g ? 1.6 : 3, n.r * Math.min(1.6, Math.max(.45, k))), l = !lit || lit.has(n.id); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      ctx.globalAlpha = l ? 1 : .13; ctx.fillStyle = n.g ? css[n.c] : css.mine; ctx.beginPath(); n.g ? ctx.arc(x, y, r, 0, 7) : ctx.roundRect(x - r, y - r, 2 * r, 2 * r, r * .35); ctx.fill();
+      ctx.globalAlpha = l ? 1 : .13; ctx.fillStyle = n.g ? css[n.c] : css.mine; ctx.beginPath(); shape(n.g ? n.c : 'mine', x, y, r); ctx.fill();
       if (n.id === sel || n.id === hover) { ctx.lineWidth = 2.5; ctx.strokeStyle = css.ink; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.stroke(); }
       if (l) labels.push([n, x, y, r]);
     }

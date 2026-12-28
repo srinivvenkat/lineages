@@ -7,11 +7,13 @@ const by = p => [p.a, p.v].filter(Boolean).join(', '), cut = (t, n = 70) => t.le
 const seeds = await json('data/seeds.json'), P = {}, mine = new Set(seeds.map(s => s.id)), aliases = Object.fromEntries(seeds.map(s => [norm(s.t), s.id]));
 let gens = Math.min(4, store.get('lin-gens') || 2), num = {back: Math.min(5, store.get('lin-num') || 4), forward: Math.min(5, store.get('lin-kids') || 4)}, dir = 'back', trail = [], G = null, sel = null, run = 0;
 const DIR = {
-  back: {trace: traceBack, precName: 'Precedence', key: 'lin-', col: g => g + (g > 1 ? ' generations' : ' generation') + ' back', none: 'No reference list is available for this paper, so it has no ancestors to show.', end: 'The references run out here.',
-    why: {ideas: 'Similar ideas', found: 'Foundational', both: 'Similar and foundational'}, key2: 'Foundational: other references build on it', by: n => `cited by ${n} other ${n > 1 ? 'works' : 'work'} in the same reference list`},
-  forward: {trace: traceForward, precName: 'Built on', key: 'lin-f-', col: g => g + (g > 1 ? ' generations' : ' generation') + ' forward', none: 'No citing papers were found for this paper.', end: 'No later citing papers were found here.',
-    why: {ideas: 'Similar ideas', found: 'Built on', both: 'Similar and built on'}, key2: 'Built on: other citing papers cite it too', by: n => `cited by ${n} other ${n > 1 ? 'papers' : 'paper'} citing the same work`}};
-const why = (sim, prec) => sim - prec > .15 ? 'ideas' : prec - sim > .15 ? 'found' : 'both';
+  back: {trace: traceBack, key: 'lin-', col: g => g + (g > 1 ? ' generations' : ' generation') + ' back', none: 'No reference list is available for this paper, so it has no ancestors to show.', end: 'The references run out here.',
+    key2: 'Key reference: the citing paper’s other references cite it too.', by: n => `cited by ${n} other ${n > 1 ? 'works' : 'work'} in the same reference list`},
+  forward: {trace: traceForward, key: 'lin-f-', col: g => g + (g > 1 ? ' generations' : ' generation') + ' forward', none: 'No citing papers were found for this paper.', end: 'No later citing papers were found here.',
+    key2: 'Key reference: other papers citing the same work cite it too.', by: n => `cited by ${n} other ${n > 1 ? 'papers' : 'paper'} citing the same work`}};
+// Why a paper is shown. Both scores run from 0 to 1; a paper that is strong on each gets the combined label, otherwise the stronger one names it.
+const WHY = {ideas: 'Close topic', found: 'Key reference', both: 'Close topic + key reference'};
+const why = (sim, prec) => Math.min(sim, prec) >= .6 ? 'both' : sim >= prec ? 'ideas' : 'found';
 
 // ---------- links: pre-computed when we have them, OpenAlex when we don't ----------
 const L = {back: {}, forward: {}}, graphs = {}, busy = {}, cards = {};
@@ -66,14 +68,14 @@ function draw(note) {
 function node(id, g) {
   const p = P[id], r = reason(id), b = el('button', 'n' + (g ? '' : ' src') + (g && mine.has(id) ? ' me' : '')); b.dataset.id = id;
   b.append(el('b', '', p.y || 'n.d.'), el('span', 't', p.t), el('small', '', p.a + (g && mine.has(id) ? ' · one of Srini’s papers' : '')));
-  if (r) b.append(el('span', 'why ' + r.k, G.D.why[r.k] + (r.L.length > 1 ? `, ${r.L.length} links` : '')));
+  if (r) b.append(el('span', 'why ' + r.k, WHY[r.k] + (r.L.length > 1 ? `, ${r.L.length} links` : '')));
   b.onclick = () => { if (sel === id && id !== G.src) go(id); else { sel = id; $('tip').hidden = true; mark(); side(); } };
   b.onpointerenter = e => { if (e.pointerType == 'mouse') { mark(id); tip(b, id); } }; b.onpointerleave = () => { $('tip').hidden = true; mark(); };
   b.onfocus = () => b.matches(':focus-visible') && tip(b, id); b.onblur = () => $('tip').hidden = true;
   return b;
 }
 function tip(b, id) {
-  const r = reason(id), T = $('tip'); if (!r) return; T.replaceChildren(el('b', '', G.D.why[r.k]));
+  const r = reason(id), T = $('tip'); if (!r) return; T.replaceChildren(el('b', '', WHY[r.k]));
   for (const l of r.L) T.append(el('span', '', `From “${cut(P[l.from].t, 50)}”: ${sentence(l)}.`)); T.append(el('span', '', 'Click for details, click again to trace from here.')); T.hidden = false;
   const a = b.getBoundingClientRect(), t = T.getBoundingClientRect(); T.style.left = Math.max(8, Math.min(innerWidth - t.width - 8, a.left)) + 'px'; T.style.top = (a.bottom + t.height + 10 < innerHeight ? a.bottom + 8 : Math.max(8, a.top - t.height - 8)) + 'px';
 }
@@ -109,8 +111,8 @@ function details(S, id, links, action, current, extra) {
   S.replaceChildren(el('h2', '', p.t), el('small', '', [by(p), p.y, p.c.toLocaleString() + ' citations'].filter(Boolean).join(' · ')));
   const row = el('div'); if (action) { const b = el('button', 'go', action[0]); b.onclick = action[1]; row.append(b); } if (/^https?:/.test(p.u || '')) { const a = el('a', '', 'Open paper'); a.href = p.u; a.target = '_blank'; a.rel = 'noopener'; row.append(a); } S.append(row);
   for (const l of links) {
-    const D = DIR[l.d || dir], k = why(l.sim, l.prec), d = el('div', k); d.append(el('h3', '', 'Why it is here, from “' + cut(P[l.from].t) + '”'), el('span', 'why', D.why[k]));
-    for (const [t, v] of [['Similarity', l.sim], [D.precName, l.prec]]) { const q = el('div', 'bar'), w = el('div'), z = el('b'); z.style.width = v * 100 + '%'; w.append(z); q.append(el('span', '', t), w, el('span', '', Math.round(v * 100))); d.append(q); }
+    const D = DIR[l.d || dir], k = why(l.sim, l.prec), d = el('div', k); d.append(el('h3', '', 'Why it is here, from “' + cut(P[l.from].t) + '”'), el('span', 'why', WHY[k]));
+    for (const [t, v] of [['Topic match', l.sim], ['Cited by others', l.prec]]) { const q = el('div', 'bar'), w = el('div'), z = el('b'); z.style.width = v * 100 + '%'; w.append(z); q.append(el('span', '', t), w, el('span', '', Math.round(v * 100))); d.append(q); }
     d.append(el('p', '', sentence(l, D) + '.')); S.append(d);
   }
   if (p.k?.length) { const t = el('div', 'tags'); p.k.forEach(k => t.append(el('span', '', k))); S.append(t); }
@@ -122,7 +124,7 @@ function details(S, id, links, action, current, extra) {
 // ---------- the forest ----------
 const V = view($('trees'), {P, why, onSelect: pickTree, onHover(id, x, y) {
   const T = $('tip'); if (!id) { T.hidden = true; return; } const e = F.up[id]?.map(f => F.E.find(l => l.to === id && l.from === f)).sort((m, n) => n.score - m.score)[0], n = F.N.get(id);
-  T.replaceChildren(el('b', '', P[id].t), el('span', '', by(P[id]) + ', ' + P[id].y)); if (e) T.append(el('span', '', `${DIR[e.d].why[why(e.sim, e.prec)]}, from “${cut(P[e.from].t, 50)}”: ${sentence(e, DIR[e.d])}.`)); if (n.trees.size > 1 && n.g) T.append(el('span', '', `Shared by the trees of ${n.trees.size} of Srini’s papers.`));
+  T.replaceChildren(el('b', '', P[id].t), el('span', '', by(P[id]) + ', ' + P[id].y)); if (e) T.append(el('span', '', `${WHY[why(e.sim, e.prec)]}, from “${cut(P[e.from].t, 50)}”: ${sentence(e, DIR[e.d])}.`)); if (n.trees.size > 1 && n.g) T.append(el('span', '', `Shared by the trees of ${n.trees.size} of Srini’s papers.`));
   T.hidden = false; const t = T.getBoundingClientRect(); T.style.left = Math.max(8, Math.min(innerWidth - t.width - 8, x + 14)) + 'px'; T.style.top = (y + t.height + 24 < innerHeight ? y + 16 : y - t.height - 14) + 'px';
 }});
 let F = null, regrow = 0;
