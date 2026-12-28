@@ -3,7 +3,7 @@
 // word overlap only, because the embedding model is too large to load in a page.
 const API = 'https://api.openalex.org/works', MAX_REFS = 300;
 const SELECT = 'id,doi,title,publication_year,authorships,primary_location,cited_by_count,abstract_inverted_index,referenced_works';
-const W_SIM = .65, W_PREC = .35, DIVERSITY = .3, KEEP = 4;
+const W_BACK = [.65, .35], W_FORWARD = [.8, .2], DIVERSITY = .3, KEEP = 5;
 
 async function api(url) {
   for (let i = 0; ; i++) {
@@ -80,18 +80,28 @@ const concepts = d => pick(d, [...d.v.keys()].sort((a, b) => rank(d, b) - rank(d
 const rank = (d, w) => d.v.get(w) * (w.includes(' ') ? 1.5 : 1) * (d.df.get(w) < 2 ? .5 : 1);
 const shared = (a, b) => pick(a, [...a.v.keys()].filter(w => b.v.has(w)).sort((x, y) => a.v.get(y) * b.v.get(y) - a.v.get(x) * b.v.get(x)), 4);
 
-// returns {papers: {id: paper}, links: [[id, score, sim, prec, citedBy, sharedTerms, chosen]]}
-export async function trace(id, aliases) {
+// a single paper, for links to one that is not in the stored map
+export async function lookup(id) { const {abs, refs, id: _, ...p} = slim(await api(`${API}/${id}?select=${SELECT}`)); return {...p, i: card(abs), k: [], card: 1}; }
+// Both return {papers: {id: paper}, links: [[id, score, sim, prec, citedBy, sharedTerms, chosen]]}
+export async function traceBack(id, aliases) {
   const me = slim(await api(`${API}/${id}?select=${SELECT}`)), ids = me.refs.slice(0, MAX_REFS), parts = [];
   for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
   const got = (await Promise.all(parts.map(p => api(`${API}?filter=openalex:${p.join('|')}&select=${SELECT}&per-page=100`)))).flatMap(r => r.results.map(slim));
-  const R = got.filter(r => r.t && r.y && r.y <= (me.y || 9999) && norm(r.t) != norm(me.t));
+  return choose(me, got.filter(r => r.y && r.y <= (me.y || 9999)), aliases, W_BACK);
+}
+// citing papers: the 100 most cited of them, in one request
+export async function traceForward(id, aliases) {
+  const [me, got] = await Promise.all([api(`${API}/${id}?select=${SELECT}`), api(`${API}?filter=cites:${id}&sort=cited_by_count:desc&select=${SELECT}&per-page=100`)]);
+  const m = slim(me); return choose(m, got.results.map(slim).filter(r => r.y && r.y >= (m.y || 0)), aliases, W_FORWARD);
+}
+function choose(me, got, aliases, [wSim, wPrec]) {
+  const R = got.filter(r => r.t && norm(r.t) != norm(me.t) && !/^(publisher |author )?(correction|corrigendum|erratum|retraction|retracted)\b/i.test(r.t));
   const [V, ...vs] = vectors([me, ...R]), known = new Set(R.map(r => r.id)), by = {};
   for (const r of R) for (const x of new Set(r.refs)) if (known.has(x) && x != r.id) by[x] = (by[x] || 0) + 1;
   const lex = vs.map(v => dot(V, v)), top = Math.max(...lex, 0) || 1, most = Math.max(3, ...Object.values(by));
   const S = R.map((r, i) => {
     const sim = .9 * lex[i] / top * (r.abs ? 1 : .85), prec = Math.log1p(by[r.id] || 0) / Math.log1p(most);
-    return {r, v: vs[i], sim, prec, score: W_SIM * sim + W_PREC * prec};
+    return {r, v: vs[i], sim, prec, score: wSim * sim + wPrec * prec};
   });
   const chosen = [];
   while (chosen.length < Math.min(KEEP, S.length)) {
@@ -104,7 +114,7 @@ export async function trace(id, aliases) {
   [...chosen, ...rest].forEach((s, i) => {
     const {abs, refs, id, ...p} = s.r, k = aliases[norm(p.t)] || id;
     if (used.has(k)) return; used.add(k);
-    if (i < 16) papers[k] = {...p, i: card(abs), k: concepts(s.v), m: 0, live: 1};
+    if (i < 16) papers[k] = {...p, i: card(abs), k: concepts(s.v), card: 1};
     links.push([k, r2(s.score), r2(s.sim), r2(s.prec), by[id] || 0, i < 16 ? shared(V, s.v) : [], i < chosen.length ? 1 : 0]);
   });
   return {papers, links};
