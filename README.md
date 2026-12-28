@@ -13,7 +13,7 @@ Pick a paper and walk back through the earlier work it most descends from.
 5. **Forest** (`site/forest.js`). The seeds sit in a middle band by year, joined by the citations among themselves. Ancestors branch up and citing papers branch down. A paper shared by several trees appears once, at its shortest distance from the band. Selecting a paper writes the strongest shared term on each link.
 6. **Single lineage** (`site/app.js`). One paper at a time, a column per generation, showing the papers closest to it along the citation paths. A paper sits at its shortest distance from the source and keeps every link from the generation before it.
 
-Each paper is labelled by why it was chosen: **close topic** (similarity is the stronger score), **key reference** (precedence or built on is stronger), or both when each is at least 0.6.
+Each paper is labelled by why it was chosen: **close topic** (similarity is the stronger score), **key reference** going back or **key follow-up** going forward (precedence or built on is stronger), or both when each is at least 0.6. `site/help.html` explains this to readers with a worked example in each direction.
 
 The scoring both directions share is in `src/score.py`.
 
