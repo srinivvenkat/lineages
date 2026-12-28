@@ -71,7 +71,7 @@ export function lineage(F, id) {
 }
 
 export function view(cv, {P, why, onSelect, onHover}) {
-  let F = null, k = 1, ox = 0, oy = 0, sel = null, hover = null, lit = null, raf = 0, touched = false, W = 0, H = 0; const ctx = cv.getContext('2d'), css = {};
+  let F = null, k = 1, ox = 0, oy = 0, sel = null, hover = null, lit = null, raf = 0, touched = false, off = new Set(), W = 0, H = 0; const ctx = cv.getContext('2d'), css = {};
   const colours = () => { const s = getComputedStyle(cv); for (const [n, v] of [['ideas', '--ideas'], ['found', '--found'], ['both', '--both'], ['ink', '--ink'], ['mut', '--mut'], ['bg', '--bg'], ['mine', '--mine'], ['tint', '--tint']]) { cv.style.color = `var(${v})`; css[n] = s.color; } cv.style.color = ''; };
   const draw = () => { raf ||= requestAnimationFrame(paint); };
   const X = n => n.x * k + ox, Y = n => n.y * k + oy;
@@ -89,21 +89,24 @@ export function view(cv, {P, why, onSelect, onHover}) {
     raf = 0; if (!F || !W) return; const dpr = Math.min(2, devicePixelRatio || 1); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     const top = Y({y: -LANES * SEED / 2 - 16}), bot = Y({y: LANES * SEED / 2 + 24}); ctx.fillStyle = css.tint; ctx.fillRect(0, top, W, bot - top);
     const root = sel && F.N.get(sel).g === 0 ? sel : null, on = e => !lit || (lit.has(e.from) && lit.has(e.to) && !(root && e.from !== root && !F.N.get(e.from).g)), thin = Math.max(.5, Math.min(1.6, k));
-    for (const c of ['ideas', 'found', 'both']) { const v = F.E.filter(e => why(e.sim, e.prec) === c); if (lit) lines(v.filter(e => !on(e)), css[c], .05, thin); lines(v.filter(on), css[c], lit ? .8 : .28, lit ? thin * 1.4 : thin); }
-    const o = F.own.filter(e => !lit || (sel && !F.N.get(sel).g ? e.from === sel || e.to === sel : lit.has(e.from) && lit.has(e.to))); lines(F.own, css.mine, lit ? .08 : .45, thin); if (lit) lines(o, css.mine, .95, thin * 1.6);
+    // categories switched off in the legend stay in place, in grey
+    const grey = n => off.has(n.g ? n.c : 'mine'), dull = e => off.has(why(e.sim, e.prec)) || [e.from, e.to].some(i => { const n = F.N.get(i); return n.g && grey(n); });
+    lines(F.E.filter(dull), css.mut, .09, thin); const live = F.E.filter(e => !dull(e));
+    for (const c of ['ideas', 'found', 'both']) { const v = live.filter(e => why(e.sim, e.prec) === c); if (lit) lines(v.filter(e => !on(e)), css[c], .05, thin); lines(v.filter(on), css[c], lit ? .8 : .28, lit ? thin * 1.4 : thin); }
+    const o = off.has('mine') ? [] : F.own.filter(e => !lit || (sel && !F.N.get(sel).g ? e.from === sel || e.to === sel : lit.has(e.from) && lit.has(e.to))); lines(F.own, off.has('mine') ? css.mut : css.mine, lit || off.has('mine') ? .08 : .45, thin); if (lit) lines(o, css.mine, .95, thin * 1.6);
     const labels = [];
     for (const n of F.list) {
       const x = X(n), y = Y(n), r = Math.max(n.g ? 1.6 : 3, n.r * Math.min(1.6, Math.max(.45, k))), l = !lit || lit.has(n.id); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      ctx.globalAlpha = l ? 1 : .13; ctx.fillStyle = n.g ? css[n.c] : css.mine; ctx.beginPath(); shape(n.g ? n.c : 'mine', x, y, r); ctx.fill();
+      const g = grey(n) && n.id !== sel; ctx.globalAlpha = g ? .22 : l ? 1 : .13; ctx.fillStyle = g ? css.mut : n.g ? css[n.c] : css.mine; ctx.beginPath(); shape(n.g ? n.c : 'mine', x, y, r); ctx.fill();
       if (n.id === sel || n.id === hover) { ctx.lineWidth = 2.5; ctx.strokeStyle = css.ink; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.stroke(); }
-      if (l) labels.push([n, x, y, r]);
+      if (l && !g) labels.push([n, x, y, r]);
     }
     ctx.globalAlpha = 1; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; const boxes = [];
     const put = (t, x, y, font, colour, pad = 4) => { ctx.font = font; const w = ctx.measureText(t).width, b = [x - w / 2 - pad, y - 9, x + w / 2 + pad, y + 9]; if (b[0] < 0 || b[2] > W || boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) return; boxes.push(b); ctx.lineWidth = 4; ctx.strokeStyle = css.bg; ctx.globalAlpha = .85; ctx.strokeText(t, x - w / 2, y); ctx.globalAlpha = 1; ctx.fillStyle = colour; ctx.fillText(t, x - w / 2, y); };
     const sans = '"Source Sans 3",system-ui,sans-serif';
     for (const y of F.years) put(y.y, y.x * k + ox, bot - 10, '600 14px ' + sans, css.ink);
     for (const r of F.rows) { const t = (Math.abs(r.g) > 1 ? Math.abs(r.g) + ' generations ' : '1 generation ') + (r.g < 0 ? 'back' : 'forward'); ctx.font = '600 13px ' + sans; put(t, 14 + ctx.measureText(t).width / 2, r.y * k + oy, '600 13px ' + sans, css.mut); }
-    if (lit) for (const e of [...F.E, ...F.own].filter(e => e.terms.length && (e.own ? o.includes(e) : on(e))).sort((a, b) => b.score - a.score).slice(0, 60)) {      // the strongest shared idea, written on the link
+    if (lit) for (const e of [...live, ...F.own].filter(e => e.terms.length && (e.own ? o.includes(e) : on(e))).sort((a, b) => b.score - a.score).slice(0, 60)) {      // the strongest shared idea, written on the link
       const a = F.N.get(e.from), b = F.N.get(e.to), t = e.own ? .5 : .62, s = 1 - t, m = (Y(a) + Y(b)) / 2; if (!e.own && Math.abs(Y(a) - Y(b)) < 50) continue;
       const x = e.own ? (X(a) + X(b)) / 2 : (s ** 3 + 3 * s * s * t) * X(a) + (3 * s * t * t + t ** 3) * X(b), y = e.own ? m - Math.min(90, Math.abs(X(a) - X(b)) * .28 + 8) / 2 : s ** 3 * Y(a) + 3 * s * t * m + t ** 3 * Y(b);
       put(e.terms[0], x, y, 'italic 13px ' + sans, e.own ? css.mine : css[why(e.sim, e.prec)]);
@@ -115,7 +118,7 @@ export function view(cv, {P, why, onSelect, onHover}) {
   function fit(all) { const [a, b, c, d] = F.box, w = W < 700 && !all; k = clampK(all ? Math.min((W - 30) / (c - a), (H - 20) / (d - b)) : w ? .75 : (W - 30) / (c - a));
     ox = w ? W - (F.width + 20) * k : (W - (a + c) * k) / 2; oy = all ? (H - (b + d) * k) / 2 : H / 2; draw(); }          // the opening view centres on the band; a phone starts at the newest papers
   const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  function pick(x, y, reach) { let b = null, bd = reach; for (const n of F?.list || []) { const d = Math.hypot(X(n) - x, Y(n) - y) - n.r * k * .6; if (d < bd) { bd = d; b = n.id; } } return b; }
+  function pick(x, y, reach) { let b = null, bd = reach; for (const n of F?.list || []) { if (off.has(n.g ? n.c : 'mine')) continue; const d = Math.hypot(X(n) - x, Y(n) - y) - n.r * k * .6; if (d < bd) { bd = d; b = n.id; } } return b; }
   const ptr = new Map(); let moved = 0;
   cv.addEventListener('pointerdown', e => { touched = true; cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, at(e)); if (ptr.size === 1) moved = 0; });
   cv.addEventListener('pointermove', e => {
@@ -134,5 +137,6 @@ export function view(cv, {P, why, onSelect, onHover}) {
       for (const n of F.list) { const p = P[n.id] || {}, b = best[n.id], a = (p.a || '').replace(/ et al\.$| & .*/, '').trim().split(' ').pop(); n.c = b ? why(b.sim, b.prec) : 'ideas'; n.label = n.g ? (a || 'Unknown') + ' ' + (p.y || '') : n.name; }
       if (sel && !F.N.has(sel)) sel = null; lit = sel ? lineage(F, sel) : null; if (W && !touched) fit(); draw(); },
     select(id) { sel = F?.N.has(id) ? id : null; lit = sel ? lineage(F, sel) : null; draw(); }, fit() { fit(true); }, zoom: f => zoom(f, W / 2, H / 2),
+    mute(s) { off = s; draw(); },
     show(id) { const n = F.N.get(id); if (!n) return; touched = true; k = Math.max(k, 1.1); ox = W / 2 - n.x * k; oy = (W < 700 ? H * .38 : H / 2) - n.y * k; draw(); }, get sel() { return sel; }};
 }

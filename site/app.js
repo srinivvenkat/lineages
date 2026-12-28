@@ -65,7 +65,7 @@ function draw(note) {
   timeline(); mark(); side();
 }
 function node(id, g) {
-  const p = P[id], r = reason(id), b = el('button', 'n' + (g ? '' : ' src') + (g && mine.has(id) ? ' me' : '')); b.dataset.id = id;
+  const p = P[id], r = reason(id), b = el('button', 'n' + (r ? ' is-' + r.k : '') + (g ? '' : ' src') + (g && mine.has(id) ? ' me' : '')); b.dataset.id = id;
   b.append(el('b', '', p.y || 'n.d.'), el('span', 't', p.t), el('small', '', p.a + (g && mine.has(id) ? ' · one of Srini’s papers' : '')));
   if (r) b.append(el('span', 'why ' + r.k, G.D.why[r.k] + (r.L.length > 1 ? `, ${r.L.length} links` : '')));
   b.onclick = () => { if (sel === id && id !== G.src) go(id); else { sel = id; $('tip').hidden = true; mark(); side(); } };
@@ -88,10 +88,10 @@ function wires(lit) {
   const box = $('cols'), s = box.querySelector('svg'); if (!s) return; const o = box.getBoundingClientRect(), R = {}; s.setAttribute('width', box.scrollWidth); s.setAttribute('height', o.height);
   box.querySelectorAll('.n').forEach(b => R[b.dataset.id] = b.getBoundingClientRect());
   const put = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); s.append(e); return e; }, taken = []; s.replaceChildren();
-  const at = G.links.filter(l => R[l.from] && R[l.to]).map(l => { const a = R[l.from], b = R[l.to]; return {l, x: a.right - o.left, y: a.top + a.height / 2 - o.top, u: b.left - o.left, v: b.top + b.height / 2 - o.top, on: !lit || (lit.has(l.from) && lit.has(l.to)), c: `var(--${why(l.sim, l.prec)})`}; });
-  for (const {l, x, y, u, v, on, c} of at) { const m = (x + u) / 2; put('path', {d: `M${x} ${y}C${m} ${y} ${m} ${v} ${u} ${v}`, fill: 'none', 'stroke-width': (1 + 4 * l.score * l.score).toFixed(1), opacity: lit ? (on ? .95 : .12) : .7}).style.stroke = c; }
+  const at = G.links.filter(l => R[l.from] && R[l.to]).map(l => { const a = R[l.from], b = R[l.to]; return {l, x: a.right - o.left, y: a.top + a.height / 2 - o.top, u: b.left - o.left, v: b.top + b.height / 2 - o.top, dull: off.has(why(l.sim, l.prec)) || [l.from, l.to].some(i => off.has(reason(i)?.k)), on: !lit || (lit.has(l.from) && lit.has(l.to)), c: `var(--${why(l.sim, l.prec)})`}; });
+  for (const {l, x, y, u, v, on, c, dull} of at) { const m = (x + u) / 2; put('path', {d: `M${x} ${y}C${m} ${y} ${m} ${v} ${u} ${v}`, fill: 'none', 'stroke-width': (1 + 4 * l.score * l.score).toFixed(1), opacity: dull ? .15 : lit ? (on ? .95 : .12) : .7}).style.stroke = dull ? 'var(--mut)' : c; }
   // the strongest shared idea is written on each link, wherever it fits
-  for (const {l, x, y, u, v, on, c} of at.filter(q => q.on && q.l.terms.length).sort((p, q) => q.l.score - p.l.score)) for (const t of [.5, .66, .34, .8]) {
+  for (const {l, x, y, u, v, on, c} of at.filter(q => q.on && !q.dull && q.l.terms.length).sort((p, q) => q.l.score - p.l.score)) for (const t of [.5, .66, .34, .8]) {
     const z = 1 - t, X = (z ** 3 + 1.5 * z * t) * x + (1.5 * z * t + t ** 3) * u, Y = (z ** 3 + 3 * z * z * t) * y + (3 * z * t * t + t ** 3) * v, w = l.terms[0].length * 3.3 + 3; if (X - w < x || X + w > u || taken.some(b => Math.abs(b[0] - X) < b[2] + w && Math.abs(b[1] - Y) < 16)) continue;
     taken.push([X, Y, w]); const e = put('text', {x: X, y: Y + 4, 'text-anchor': 'middle'}); e.textContent = l.terms[0]; e.style.fill = c; break;
   }
@@ -144,6 +144,13 @@ async function forest() {
   for (const d of ['back', 'forward']) { try { await graph(d); } catch { $('fnote').textContent = 'The stored map could not be loaded. Reload the page to try again.'; continue; } plant(); }
 }
 function plantSoon() { cancelAnimationFrame(regrow); regrow = requestAnimationFrame(() => Object.keys(P).length && plant()); }
+// ---------- the legend switches categories off and on, in the forest and in a single lineage ----------
+const off = new Set((store.get('lin-off') || []).filter(c => ['mine', 'ideas', 'found', 'both'].includes(c)));
+function legend() {
+  document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', !off.has(b.dataset.cat)));
+  for (const c of ['ideas', 'found', 'both']) $('nav').classList.toggle('no-' + c, off.has(c)); V.mute(off); if (G && !$('nav').hidden) mark();
+}
+document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { const c = b.dataset.cat; off.has(c) ? off.delete(c) : off.add(c); store.set('lin-off', [...off]); $('tip').hidden = true; legend(); });
 $('fclose').onclick = () => pickTree(null); $('fit').onclick = () => V.fit(); $('zin').onclick = () => V.zoom(1.5); $('zout').onclick = () => V.zoom(1 / 1.5);
 
 // ---------- moving around ----------
@@ -173,4 +180,5 @@ $('home').onclick = () => home(true); $('vforest').onclick = () => home(true); $
 const open = state => { const id = route(); if (id) { trail = state?.length ? state.filter(x => P[x]) : []; if (trail.at(-1) !== id) trail.push(id); show(); } else home(false, location.hash === '#list' ? 'list' : 'forest'); };
 addEventListener('popstate', e => open(e.state));
 new ResizeObserver(() => G && !$('nav').hidden && mark()).observe($('cols'));
+legend();
 open(history.state);
